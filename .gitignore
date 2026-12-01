@@ -6,6 +6,7 @@ outputs/
 node_modules/
 *.log
 .next/
+tsconfig.tsbuildinfo
 .vercel/
 .env*
 !.env.example

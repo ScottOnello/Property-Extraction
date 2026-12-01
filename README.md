@@ -1,29 +1,53 @@
-# Anchorage Fourplex Prospector
+# Anchor Field Desk
 
-A standalone, auditable prospecting tool for Municipality of Anchorage parcels recorded with exactly four living units. It downloads public assessment records from the ArcGIS service behind the Municipality's Property Information map, filters by minimum ownership duration, and calculates a transparent opportunity score.
+Mobile-first docket for Alaska foreclosure auctions. The Next.js app reads two public tabs from a Google Sheet, lists what is coming up at the courthouse, and lets Scott record the result on his phone.
 
-This project is intentionally separate from the auction scraper and Property Underwriter.
+The default sheet is `1k4RcbIUuo82_XlMSwj76K_P2x4oJwmWOzxy0Q28P87s`. Override it with `GOOGLE_SHEET_ID`. Tab gids default to Property Library `1836581004` and Upcoming auctions `1580993628` (`GOOGLE_SHEET_LIBRARY_GID`, `GOOGLE_SHEET_UPCOMING_GID`). The server fetches Google's CSV export, parses quoted multiline notice text, and revalidates about every two minutes. The **Refresh** button calls `POST /api/auctions/refresh`. If a tab fails, the other tab still renders and the page shows a warning.
 
-## Private web application
+Pages:
 
-The repository now includes an authenticated Next.js dashboard designed for Vercel. It queries the public Anchorage ArcGIS service on the server, caches results for one hour, and does not commit generated owner/property datasets. Configure `SITE_PASSWORD` and `AUTH_SECRET` as Vercel environment variables before deployment.
+- `/` field summary, 7-day and 30-day counts, priority flags, tracked addresses, and the next sales
+- `/calendar` month grid and a date-grouped agenda
+- `/properties` Upcoming auctions or the full Property Library, with search, status, priority, city, trustee, and date filters
+- `/properties/[id]` sheet facts, the source posting, the verbatim notice, a flip-vs-hold calculator, and the outcome recorder
+
+Search covers address, owner, trustee, file number, and notes. File numbers such as `AK21905` and `3PA-20-02293` are read from the notice and notes. The High priority count is the number of unique addresses with anything written in the Priority column. This sheet does not use High / Medium / Low labels.
+
+Flip profit is est. resale value minus opening bid, rehab, and closing or holding costs. Blank cost fields count as zero. A missing resale value does not invent a profit. The calculator flags a hold when estimated flip profit is under $100,000.
+
+## Auction outcomes
+
+**Save outcome** always writes to this browser's `localStorage` (`anchor-field-desk-outcomes-v1`). A badge marks rows with a local override. **Copy summary** and **Download CSV** export those on-phone notes. **Remove from this phone** clears one row and does not change the sheet.
+
+Server write-back runs only when both `GOOGLE_SERVICE_ACCOUNT_EMAIL` and `GOOGLE_PRIVATE_KEY` are set. Share the spreadsheet with that service account as an Editor. Put the JSON private key in `GOOGLE_PRIVATE_KEY` with escaped newlines (`\n`). Do not prefix either variable with `NEXT_PUBLIC_`.
+
+A successful write:
+
+1. Appends a row to a `Field Outcomes` tab (the app creates the tab and header when it can).
+2. Updates the source row: Status (column O), Scott Notes (column T, appended, not replaced), and, for a postponement with a new date, Next Auction Date (column D).
+
+The source tab is resolved from its gid, so a renamed tab still receives the update. If the log row is saved but the source row fails, the response says so. Without the service account, the outcome stays on the phone and the API explains that write-back is not configured.
+
+`GET /api/auctions` returns both tabs without the long notice text. `GET /api/auctions/[id]` returns one property, including the verbatim notice. Existing password and email-code login still protect every route, including these APIs. `SITE_PASSWORD` and `AUTH_SECRET` are required at runtime, not at build time, which matches the current Vercel project.
 
 ```powershell
 pnpm install
 pnpm dev
 ```
 
-The dashboard provides ranked prospects, conservative owner portfolios, filters, property details, evidence links, and a visible scoring method. This password gate is intended for a small private deployment; use a full identity provider and database-backed authorization before granting access to a larger team.
+```powershell
+pnpm typecheck
+pnpm lint
+pnpm build
+```
 
-### Buy Lab
+## Anchorage Fourplex Prospector
 
-Open any prospect and choose **Analyze this deal** to model purchase price, rent, expenses, financing structures, DSCR, cap rate, cash to close, 30-year equity, annual cash flow, and the required flip-rehab tiers. The comparable-sales workspace accepts verified closed-sale comps and deliberately keeps them separate from municipal assessment references. Editable assumptions stay in the active browser session and are not committed to Git.
+A standalone, auditable prospecting tool for Municipality of Anchorage parcels recorded with exactly four living units. The Python extractor below is unchanged. The previous fourplex web screens are replaced by Anchor Field Desk. It downloads public assessment records from the ArcGIS service behind the Municipality's Property Information map, filters by minimum ownership duration, and calculates a transparent opportunity score.
 
-The **Deal rankings** view adds parcel aerial imagery, 10-year levered IRR, equity multiple, debt yield, break-even occupancy, cash-on-cash return, DSCR, cap rate, and a risk-adjusted rank for the complete fourplex dataset. Its strict A–F location grade uses distance to Downtown, Midtown, U-Med, the airport, and JBER, including an outer-area penalty. It does not use demographic characteristics.
+This project is intentionally separate from the auction scraper and Property Underwriter.
 
-Buy Lab also includes a decision-first summary, a house-hack/owner-occupant rent-offset model, a graphical occupancy break-even marker, and a dated Zillow market pulse. Zillow asking prices and advertised rents are labeled as market anchors and never substituted for verified closed-sale comps.
-
-Rankings exclude modeled properties within one-quarter mile of Anchorage's nine identified transit-supportive corridors by default. The preference layer also boosts documented large-lot backyard potential and exposes garage and mountain-view status as verification items; it never invents those features when the assessor or a matching listing does not provide them.
+The password gate is unchanged: set `SITE_PASSWORD` and `AUTH_SECRET` before a private deployment. It is meant for a small team; use a full identity provider before a wider rollout. The fourplex scoring helpers in `lib/data.ts`, `lib/finance.ts`, and `lib/market.ts` remain in the repo and are no longer mounted as pages.
 
 ## What it produces
 
