@@ -17,6 +17,7 @@ export function PropertySchedule({ record, today }: { record: AuctionRecord; tod
       <div className="title-pills">
         <StatusPill record={live} />
         <LocalBadge id={live.id} />
+        {live.dealType ? <span className="pill pill-source">{live.dealType}</span> : null}
         {live.priorityFlagged ? <span className="pill pill-priority">{live.priority}</span> : null}
         {live.fileNumbers.map((fileNumber) => <span className="pill" key={fileNumber}>{fileNumber}</span>)}
       </div>

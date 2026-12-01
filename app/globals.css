@@ -114,9 +114,12 @@ h3 { margin: 0; font-size: 20px; line-height: 1.25; }
 .day-group.is-selected { background: #fff6df; border-radius: 18px; padding: 12px; }
 .card-list { display: grid; gap: 10px; }
 .auction-card {
-  display: grid; gap: 6px; padding: 14px 14px 14px 16px; background: var(--card); border: 1px solid var(--line);
-  border-left: 6px solid var(--spruce); border-radius: 16px; text-decoration: none; box-shadow: var(--shadow);
+  display: grid; gap: 10px; padding: 12px; background: var(--card); border: 1px solid var(--line);
+  border-left: 6px solid var(--spruce); border-radius: 16px; box-shadow: var(--shadow);
 }
+.card-link { display: grid; gap: 6px; text-decoration: none; }
+.sheet-coverage { margin: -6px 0 18px; color: var(--ink-soft); }
+.sheet-coverage a { color: var(--spruce); font-weight: 750; }
 .auction-card.is-today { border-left-color: var(--brass); background: #fffaf0; }
 .card-top, .title-pills, .card-flags, .card-money { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .card-top { justify-content: space-between; }
@@ -166,18 +169,44 @@ h3 { margin: 0; font-size: 20px; line-height: 1.25; }
   border: 1px solid var(--line); border-radius: 18px;
 }
 .filters label, .calc label, .notes-label, .login-card label { display: grid; gap: 6px; font-size: 13px; font-weight: 750; }
-.segment { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.segment a {
-  min-height: 44px; display: grid; place-items: center; text-align: center; text-decoration: none;
-  border-radius: 12px; border: 1px solid var(--line); padding: 8px; font-weight: 750;
+.segment { display: flex; flex-wrap: wrap; gap: 8px; }
+.segment a, .segment button {
+  min-height: 44px; display: inline-flex; align-items: center; justify-content: center; text-align: center; text-decoration: none;
+  border-radius: 12px; border: 1px solid var(--line); padding: 8px 12px; font-weight: 750; background: #fff; cursor: pointer;
 }
-.segment a.on { background: var(--spruce-deep); color: #fff; border-color: var(--spruce-deep); }
+.segment a.on, .segment button.on { background: var(--spruce-deep); color: #fff; border-color: var(--spruce-deep); }
 .filter-actions { display: flex; gap: 12px; align-items: center; }
 .table-wrap { display: none; }
 .table-flags { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .table-flags em { font-style: normal; color: var(--hold); font-weight: 700; font-size: 12px; }
 
 .back-link { margin: 0 0 10px; }
+.photo-frame {
+  position: relative; overflow: hidden; border-radius: 14px; background: #e4ebe7; min-height: 88px;
+}
+.photo-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-frame.is-card { aspect-ratio: 16 / 10; }
+.photo-frame.is-detail { height: 240px; margin-bottom: 14px; }
+.earth-panel { margin: 0 0 18px; }
+.photo-frame.is-row { width: 112px; height: 76px; min-height: 0; }
+.photo-empty {
+  display: grid; place-items: center; height: 100%; min-height: inherit; padding: 8px; text-align: center;
+  color: var(--ink-soft); font-size: 12px; font-weight: 760; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.photo-badge {
+  position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px);
+  background: rgba(18, 53, 44, 0.9); color: #fff; border-radius: 999px; padding: 3px 8px;
+  font-size: 11px; font-weight: 760; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.photo-cell { width: 124px; }
+.earth-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.earth-links a {
+  min-height: 44px; display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: #fff; text-decoration: none; font-size: 14px; font-weight: 760;
+}
+.earth-panel { margin: 14px 0; }
+.earth-toggle { margin: 8px 0 10px; }
+.earth-frame { width: 100%; height: 320px; border: 1px solid var(--line); border-radius: 16px; background: #dfe8e3; }
 .property-head h1 { font-size: 32px; }
 .money-strip { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 0; background: transparent; border: 0; box-shadow: none; margin: 14px 0; }
 .money-strip div { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }

@@ -2,23 +2,27 @@ import Link from "next/link";
 import {
   DESK_STATUS_LABEL,
   filterRecords,
+  propertiesHref,
+  PROPERTY_VIEWS,
   readPropertyQuery,
   slimRecord,
   uniqueCities,
   uniquePriorities,
   uniqueTrustees,
   type PropertyQuery,
+  type PropertyView,
 } from "@/lib/auction-model";
-import { getAuctionDesk } from "@/lib/auctions";
+import { getAuctionDesk, recordsFor } from "@/lib/auctions";
 import { DocketList } from "@/components/docket-list";
 import { Shell } from "@/components/shell";
+import { photoServices } from "@/lib/photos";
 import { alaskaToday, queryHref } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-function filterParams(query: PropertyQuery, view: PropertyQuery["view"]): Record<string, string | undefined> {
+function filterParams(query: PropertyQuery, view: PropertyView): Record<string, string | undefined> {
   return {
-    view: view === "library" ? "library" : undefined,
+    view: view === "upcoming" ? undefined : view,
     q: query.q || undefined,
     status: query.status !== "all" ? query.status : undefined,
     priority: query.priority !== "all" ? query.priority : undefined,
@@ -36,8 +40,10 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
   const query = readPropertyQuery(params);
   const snapshot = await getAuctionDesk();
   const today = alaskaToday();
-  const source = query.view === "library" ? snapshot.library : snapshot.upcoming;
+  const source = recordsFor(snapshot, query.view);
   const records = filterRecords(source, query);
+  const viewTitle = PROPERTY_VIEWS.find((item) => item.id === query.view)?.title ?? "Properties";
+  const services = photoServices();
   const cities = uniqueCities(source);
   const trustees = uniqueTrustees(source);
   const priorities = uniquePriorities(source);
@@ -45,15 +51,22 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
   return (
     <Shell active="properties" query={query.q} fetchedAt={snapshot.fetchedAt} warning={snapshot.warning}>
       <header className="page-head">
-        <p className="kicker">{query.view === "library" ? "Property Library" : "Upcoming auctions"}</p>
+        <p className="kicker">{viewTitle}</p>
         <h1>Properties</h1>
-        <p className="lede">{records.length} of {source.length} rows. Today stays at the top, then upcoming dates, then past, sold, and canceled.</p>
+        <p className="lede">{records.length} of {source.length} rows. Today stays at the top, then upcoming dates, then past, sold, and canceled. Photos load as each row comes into view: Spark, then Zillow, then Google Earth.</p>
       </header>
+      {!services.spark || !services.google ? (
+        <p className="rule-note">
+          {!services.spark ? "Spark is not configured (set SPARK_ACCESS_TOKEN or SPARK_API_TOKEN). " : ""}
+          {!services.google ? "Google Maps is not configured (set Google_Maps_API), so the photo fallback stops after Zillow and the street still opens in Google Earth." : ""}
+        </p>
+      ) : null}
       <form className="filters" action="/properties" method="get">
         <input type="hidden" name="view" value={query.view} />
         <div className="segment" aria-label="Sheet">
-          <Link className={query.view === "upcoming" ? "on" : ""} href={queryHref("/properties", filterParams(query, "upcoming"))}>Upcoming auctions</Link>
-          <Link className={query.view === "library" ? "on" : ""} href={queryHref("/properties", filterParams(query, "library"))}>Property library</Link>
+          {PROPERTY_VIEWS.map((item) => (
+            <Link key={item.id} className={query.view === item.id ? "on" : ""} href={queryHref("/properties", filterParams(query, item.id))}>{item.label}</Link>
+          ))}
         </div>
         <label>Search
           <input name="q" type="search" defaultValue={query.q} placeholder="Address, owner, trustee, file #, notes" />
@@ -105,10 +118,10 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
         </label>
         <div className="filter-actions">
           <button type="submit" className="primary">Apply</button>
-          <Link href={query.view === "library" ? "/properties?view=library" : "/properties"}>Clear</Link>
+          <Link href={propertiesHref(query.view)}>Clear</Link>
         </div>
       </form>
-      <DocketList records={records.map(slimRecord)} today={today} query={query} showTable showEmptyToday={query.view === "upcoming" && query.status === "all" && !query.from && !query.to} />
+      <DocketList records={records.map(slimRecord)} today={today} query={query} showTable showSource={query.view === "all"} showEmptyToday={query.view === "upcoming" && query.status === "all" && !query.from && !query.to} />
     </Shell>
   );
 }

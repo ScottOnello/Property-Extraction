@@ -1,4 +1,4 @@
-import { getAuctionDesk } from "@/lib/auctions";
+import { allRecords, getAuctionDesk } from "@/lib/auctions";
 import { toPublicRecord } from "@/lib/auction-model";
 
 export const dynamic = "force-dynamic";
@@ -13,5 +13,10 @@ export async function GET(request: Request) {
     sheetId: snapshot.sheetId,
     upcoming: snapshot.upcoming.map((record) => toPublicRecord(record, includeNotice)),
     library: snapshot.library.map((record) => toPublicRecord(record, includeNotice)),
+    past: snapshot.past.map((record) => toPublicRecord(record, includeNotice)),
+    sold: snapshot.sold.map((record) => toPublicRecord(record, includeNotice)),
+    strong: snapshot.strong.map((record) => toPublicRecord(record, includeNotice)),
+    holdings: snapshot.holdings.map((record) => toPublicRecord(record, includeNotice)),
+    total: allRecords(snapshot).length,
   });
 }

@@ -149,6 +149,14 @@ export async function writeAuctionOutcome(record: AuctionRecord, input: OutcomeW
 
   const gid = Number(record.sheetGid);
   const title = titles.get(gid) || record.sheetTitle;
+  if (record.source !== "library" && record.source !== "upcoming") {
+    return {
+      configured: true,
+      written: true,
+      sourceUpdated: false,
+      message: `Saved the log in ${OUTCOME_TAB}. ${title} keeps its own columns, so row ${record.sheetRow} was not overwritten.`,
+    };
+  }
   try {
     const notesRange = `${quoteTitle(title)}!T${record.sheetRow}`;
     const current = await sheets(token, `${spreadsheetId}/values/${encodeURIComponent(notesRange)}`) as { values?: string[][] };

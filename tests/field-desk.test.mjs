@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseCsv } from "../lib/csv.ts";
 import { analyzeDeal } from "../lib/deal.ts";
 import { addDays, alaskaToday } from "../lib/format.ts";
-import { docketSection, extractFileNumbers, parseAuctionSheet, partitionDocket, postponeRecord, statusKind, summarize } from "../lib/auction-model.ts";
+import { docketSection, extractFileNumbers, parseAuctionSheet, partitionDocket, postponeRecord, propertyAddress, statusKind, summarize } from "../lib/auction-model.ts";
 
 test("parses quoted commas and multiline notice text", () => {
   const csv = [
@@ -93,6 +93,68 @@ test("postpone moves the date, marks status, and keeps the old date in history",
   assert.match(next.auctionDatesSeen, /12\/31\/2026/);
   assert.match(next.scottNotes, /Trustee confirmed/);
   assert.match(next.scottNotes, /Wasilla note/);
+});
+
+test("drops non-address library rows without moving later sheet rows", () => {
+  const csv = [
+    "Address,Priority,Next Auction Date",
+    "Buyer behavior,High,",
+    ",",
+    '"10 Elm, Wasilla, AK",,1/5/2027',
+    "------ May NODs -----,",
+    "NON-PROPERTY NOTICE — Lot 7, Naknek, AK 99633,",
+  ].join("\n");
+  const records = parseAuctionSheet(csv, "library");
+  assert.equal(records.length, 1);
+  assert.equal(records[0].address, "10 Elm, Wasilla, AK");
+  assert.equal(records[0].sheetRow, 4);
+  assert.equal(propertyAddress("This address was undisclosed"), null);
+  assert.equal(propertyAddress("Lot 6, Block 8, Cottonwood Shores"), "Lot 6, Block 8, Cottonwood Shores");
+  assert.equal(propertyAddress("CAROL L"), null);
+  assert.equal(
+    propertyAddress("9122 Ptarmigan Street, Bethel, AK 99559 The beneficial interest in the Deed of Trust"),
+    "9122 Ptarmigan Street, Bethel, AK 99559",
+  );
+});
+
+test("reads Past/Watch under its two header rows", () => {
+  const csv = [
+    ",,Scott,Realtor",
+    "Address,,Listing Location,Next Auction Date,Realtor Value,Price/ Owed,Zillow Value,Status,Quick Notes",
+    ",,,,,,,,",
+    '"3941 E 9th Ave, Anchorage, AK 99508",JOC,MLS,11/1/2023,215-250,"$100,000","$286,900",Pending,File AK21905',
+  ].join("\n");
+  const [record] = parseAuctionSheet(csv, "past");
+  assert.equal(record.sheetRow, 4);
+  assert.equal(record.city, "Anchorage");
+  assert.equal(record.priceOwed, 100000);
+  assert.equal(record.estResale, 286900);
+  assert.equal(record.extras.some((fact) => fact.label === "Channel" && fact.value === "JOC"), true);
+  assert.equal(record.extras.some((fact) => fact.label === "Zillow value"), true);
+  assert.equal(record.fileNumbers.includes("AK21905"), true);
+  assert.equal(record.sourceLabel, "Past/Watch");
+});
+
+test("reads a strong deal and the gamble on the same sheet row", () => {
+  const csv = [
+    "Strong Deals,Reminder",
+    "Rule,Spread",
+    "Deal Type,Address,Next Auction Date,Price Owed,Est Resale Value,Estimated Spread,,Deal Type,Address,Next Auction Date,Price Owed,Est Resale Value",
+    'Strong Deal,"10376 W GLACIER PEAK DR, WASILLA, AK 99623",12/2/2026,"$298,283","$431,100","$132,817",,Gamble,"2325 CASEY CUSACK LOOP, ANCHORAGE, AK 99515",12/4/2026,"$200,000","$300,000"',
+  ].join("\n");
+  const records = parseAuctionSheet(csv, "strong");
+  assert.equal(records.length, 2);
+  const strong = records.find((record) => record.dealType === "Strong Deal");
+  const gamble = records.find((record) => record.dealType === "Gamble");
+  assert.equal(strong.sheetRow, 4);
+  assert.equal(gamble.sheetRow, 4);
+  assert.equal(strong.city, "Wasilla");
+  assert.equal(strong.estResale, 431100);
+  assert.equal(gamble.city, "Anchorage");
+  assert.equal(gamble.priceOwed, 200000);
+  assert.notEqual(strong.id, gamble.id);
+  assert.match(strong.id, /^g-/);
+  assert.match(gamble.id, /^b-/);
 });
 
 test("summarizes the next window from deduped sale dates", () => {

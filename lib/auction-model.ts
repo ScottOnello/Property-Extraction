@@ -1,7 +1,11 @@
 import { parseCsv } from "./csv.ts";
 import { daysBetween, formatSheetDate } from "./format.ts";
 
-export type AuctionSource = "upcoming" | "library";
+export type AuctionSource = "upcoming" | "library" | "past" | "sold" | "strong" | "holdings";
+
+export type PropertyView = AuctionSource | "all";
+
+export type ExtraFact = { label: string; value: string };
 
 export type StatusKind = "scheduled" | "postponed" | "cancelled" | "sold" | "btb" | "other" | "unspecified";
 
@@ -45,6 +49,8 @@ export type AuctionRecord = {
   scottNotes: string;
   fileNumbers: string[];
   city: string;
+  dealType: string;
+  extras: ExtraFact[];
 };
 
 export const STATUS_LABEL: Record<StatusKind, string> = {
@@ -77,8 +83,44 @@ export function deskStatus(record: Pick<AuctionRecord, "statusKind">): DeskStatu
 
 export const LIBRARY_GID = "1836581004";
 export const UPCOMING_GID = "1580993628";
+export const PAST_GID = "421793007";
+export const SOLD_GID = "27250466";
+export const STRONG_GID = "661612849";
+export const HOLDINGS_GID = "684982580";
 export const LIBRARY_TITLE = "Property Library";
 export const UPCOMING_TITLE = "Upcoming auctions";
+export const PAST_TITLE = "Past/Watch";
+export const SOLD_TITLE = "Sold";
+export const STRONG_TITLE = "Strong deals/gambles";
+export const HOLDINGS_TITLE = "Holdings values";
+
+export const PROPERTY_VIEWS: Array<{ id: PropertyView; label: string; title: string }> = [
+  { id: "upcoming", label: "Upcoming", title: UPCOMING_TITLE },
+  { id: "library", label: "Library", title: LIBRARY_TITLE },
+  { id: "past", label: "Past/Watch", title: PAST_TITLE },
+  { id: "sold", label: "Sold", title: SOLD_TITLE },
+  { id: "strong", label: "Strong / gambles", title: STRONG_TITLE },
+  { id: "holdings", label: "Holdings", title: HOLDINGS_TITLE },
+  { id: "all", label: "All", title: "All property tabs" },
+];
+
+const SOURCE_LABEL: Record<AuctionSource, string> = {
+  upcoming: "Upcoming",
+  library: "Library",
+  past: "Past/Watch",
+  sold: "Sold",
+  strong: "Strong deal",
+  holdings: "Holdings",
+};
+
+const SOURCE_PREFIX: Record<AuctionSource, string> = {
+  upcoming: "u",
+  library: "l",
+  past: "p",
+  sold: "s",
+  strong: "g",
+  holdings: "h",
+};
 
 const PLACES = [
   "Delta Junction", "Cooper Landing", "Eagle River", "North Pole", "Anchor Point", "Fritz Creek",
@@ -102,6 +144,33 @@ export function addressKey(address: string): string {
     .replace(/^:\s*/, "")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+}
+
+const STREET_WORD = /\b(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|way|blvd|boulevard|cir|circle|loop|hwy|highway|pkwy|parkway|trail|place|pl|ter|terrace)\b/i;
+
+/** Keep a sheet cell only when it is a street address, and drop notice text pasted after it. */
+export function propertyAddress(raw: string): string | null {
+  let value = raw.replace(/\s+/g, " ").trim().replace(/^:\s*/, "");
+  if (!value) return null;
+  const cut = value.search(/\bthe beneficial interest\b/i);
+  if (cut > 0) value = value.slice(0, cut).trim().replace(/[,\s-]+$/, "");
+  if (/^(address|priority|dnr listing|buyer behavior|town\s*\/\s*area)$/i.test(value)) return null;
+  if (/non-property notice|undisclosed/i.test(value)) return null;
+  if (/^-{2,}|^—{2,}|\bNODs\b/i.test(value)) return null;
+  if (value.length < 4 || value.length > 160) return null;
+  if (/^(nhn\b|\d+[a-z]?(?:-\d+)?)\b/i.test(value)) return value;
+  if (STREET_WORD.test(value)) return value;
+  if (/\b(?:ak|alaska)\b/i.test(value) && /\d/.test(value)) return value;
+  if (/^(?:lot|unit|tract|government lot|parcel)\b/i.test(value) && /\b(?:block|subdivision|section|plat|condominium|addition|township)\b/i.test(value)) return value;
+  return null;
+}
+
+export function currencyAmount(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\$?\s*-?\d[\d,]*(?:\.\d+)?$/.test(trimmed)) return null;
+  const value = parseLooseNumber(trimmed);
+  if (value == null || value < 1000) return null;
+  return value;
 }
 
 export function statusKind(raw: string): StatusKind {
@@ -232,6 +301,7 @@ function assignIds(records: AuctionRecord[], prefix: string): AuctionRecord[] {
 export function parseAuctionSheet(csv: string, source: AuctionSource, sheet?: { gid?: string; title?: string }): AuctionRecord[] {
   const table = parseCsv(csv);
   if (table.length === 0) return [];
+  if (source !== "library" && source !== "upcoming") return parseFlexibleTab(table, source, sheet);
   const headers = table[0];
   const addressIndex = !headers[0]?.trim() || /^address$/i.test(headers[0].trim()) ? 0 : headerIndex(headers, ["address"], 0);
   const columns = {
@@ -259,17 +329,16 @@ export function parseAuctionSheet(csv: string, source: AuctionSource, sheet?: { 
     const value = row[index] ?? "";
     return preserve ? value.replace(/^\s+|\s+$/g, "") : value.trim();
   };
-  const sourceLabel = source === "upcoming" ? "Upcoming" : "Library";
+  const sourceLabel = SOURCE_LABEL[source];
   const sheetTitle = sheet?.title || (source === "upcoming" ? UPCOMING_TITLE : LIBRARY_TITLE);
   const sheetGid = sheet?.gid || (source === "upcoming" ? UPCOMING_GID : LIBRARY_GID);
   const records: AuctionRecord[] = [];
 
   table.slice(1).forEach((row, index) => {
     const sheetRow = index + 2;
-    const address = cell(row, addressIndex).replace(/^:\s*/, "").trim();
+    const address = propertyAddress(cell(row, addressIndex));
     const priority = cell(row, columns.priority);
     if (!address) return;
-    if (address.toLowerCase() === "address" && priority.toLowerCase() === "priority") return;
     const layout = cell(row, columns.layout);
     const quickNotes = cell(row, columns.quickNotes);
     const fullNotice = cell(row, columns.notice, true);
@@ -325,10 +394,191 @@ export function parseAuctionSheet(csv: string, source: AuctionSource, sheet?: { 
       scottNotes,
       fileNumbers: extractFileNumbers(address, listingLocation, fullNotice, quickNotes, scottNotes, status, stage, locationListing),
       city: cityFromAddress(address),
+      dealType: "",
+      extras: [],
     });
   });
 
-  return assignIds(records, source === "upcoming" ? "u" : "l");
+  return assignIds(records, SOURCE_PREFIX[source]);
+}
+
+const EXTRA_COLUMNS: Array<{ names: string[]; label: string }> = [
+  { names: ["realtor value"], label: "Realtor value" },
+  { names: ["zillow value"], label: "Zillow value" },
+  { names: ["sold date"], label: "Sold date" },
+  { names: ["original auction date"], label: "Original auction date" },
+  { names: ["pictures"], label: "Pictures" },
+  { names: ["dnr hot link"], label: "DNR hot link" },
+  { names: ["monthly payment"], label: "Monthly payment" },
+  { names: ["purchased by"], label: "Purchased by" },
+  { names: ["estimated spread"], label: "Estimated spread" },
+  { names: ["owed of resale", "owed % of resale"], label: "Owed % of resale" },
+  { names: ["refinance"], label: "Refinance" },
+  { names: ["who"], label: "Who" },
+  { names: ["apraised value", "appraised value"], label: "Appraised value" },
+  { names: ["realtor sales value"], label: "Realtor sales value" },
+  { names: ["schedule viewing"], label: "Schedule viewing" },
+];
+
+function findHeaderIndex(table: string[][]): number {
+  const limit = Math.min(table.length, 6);
+  for (let index = 0; index < limit; index += 1) {
+    if (table[index].some((cell) => cell.trim().toLowerCase() === "address")) return index;
+  }
+  return 0;
+}
+
+function columnIn(headers: string[], start: number, end: number, names: string[]): number {
+  const slice = headers.slice(start, end);
+  const normalized = slice.map((header) => header.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim());
+  for (const name of names) {
+    const want = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const index = normalized.indexOf(want);
+    if (index >= 0) return start + index;
+  }
+  return -1;
+}
+
+function addressBlocks(headers: string[]): Array<{ start: number; end: number; addressIndex: number }> {
+  const indexes = headers.flatMap((header, index) => header.trim().toLowerCase() === "address" ? [index] : []);
+  if (indexes.length === 0) return [{ start: 0, end: headers.length, addressIndex: 0 }];
+  return indexes.map((addressIndex, index) => ({
+    start: addressIndex,
+    end: indexes[index + 1] ?? headers.length,
+    addressIndex,
+  }));
+}
+
+function meaningful(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (/^[-—.\s]+$/.test(trimmed)) return false;
+  if (/^#n\/a$/i.test(trimmed)) return false;
+  return true;
+}
+
+function defaultSheet(source: AuctionSource): { gid: string; title: string } {
+  if (source === "past") return { gid: PAST_GID, title: PAST_TITLE };
+  if (source === "sold") return { gid: SOLD_GID, title: SOLD_TITLE };
+  if (source === "strong") return { gid: STRONG_GID, title: STRONG_TITLE };
+  if (source === "holdings") return { gid: HOLDINGS_GID, title: HOLDINGS_TITLE };
+  if (source === "upcoming") return { gid: UPCOMING_GID, title: UPCOMING_TITLE };
+  return { gid: LIBRARY_GID, title: LIBRARY_TITLE };
+}
+
+function parseFlexibleTab(table: string[][], source: AuctionSource, sheet?: { gid?: string; title?: string }): AuctionRecord[] {
+  const headerIndex = findHeaderIndex(table);
+  const headers = table[headerIndex] ?? [];
+  const blocks = addressBlocks(headers);
+  const meta = defaultSheet(source);
+  const sheetTitle = sheet?.title || meta.title;
+  const sheetGid = sheet?.gid || meta.gid;
+  const grouped = new Map<string, AuctionRecord[]>();
+
+  table.slice(headerIndex + 1).forEach((row, index) => {
+    const sheetRow = headerIndex + index + 2;
+    for (const block of blocks) {
+      const read = (names: string[]) => {
+        const column = columnIn(headers, block.start, block.end, names);
+        return column >= 0 ? (row[column] ?? "").trim() : "";
+      };
+      const address = propertyAddress(row[block.addressIndex] ?? "");
+      if (!address) continue;
+      const dealHeader = (headers[block.addressIndex - 1] ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const dealType = dealHeader === "deal type" ? (row[block.addressIndex - 1] ?? "").trim() : read(["deal type"]);
+      const channelHeader = headers[block.addressIndex + 1] ?? "";
+      const channelRaw = (row[block.addressIndex + 1] ?? "").trim();
+      const channel = !channelHeader.trim() && meaningful(channelRaw) && channelRaw.length <= 40 ? channelRaw : "";
+      const nextAuctionRaw = read(["next auction date"]) || read(["original auction date"]);
+      const priceOwedRaw = read(["price owed", "price / owed"]);
+      const resaleCandidates = ["est resale value", "est resale", "realtor sales value", "apraised value", "appraised value", "zillow value", "realtor value"];
+      let estResaleRaw = "";
+      let estResale: number | null = null;
+      for (const name of resaleCandidates) {
+        const raw = read([name]);
+        if (!meaningful(raw)) continue;
+        const amount = currencyAmount(raw);
+        if (amount != null) {
+          estResale = amount;
+          estResaleRaw = raw;
+          break;
+        }
+        if (!estResaleRaw) estResaleRaw = raw;
+      }
+      const layoutRaw = read(["sf bd ba", "sf d mf bd ba"]);
+      const yearRaw = read(["year built"]);
+      const layout = /\b(bed|bath|br|ba)\b/i.test(layoutRaw) ? layoutRaw : (/\b(bed|bath|br|ba)\b/i.test(yearRaw) ? yearRaw : layoutRaw);
+      const sqftCandidates = [read(["square feet"]), read(["sf"])];
+      const sqft = sqftCandidates.map(parseLooseNumber).find((value) => value != null && value >= 100 && value <= 100000) ?? null;
+      const year = parseLooseNumber(yearRaw);
+      const listingLocation = read(["listing location"]) || read(["location"]);
+      const locationListing = read(["location listing"]);
+      const quickNotes = read(["quick notes"]);
+      const fullNotice = read(["full dnr listing"]);
+      const status = read(["status"]);
+      const stage = read(["stage"]);
+      const owner = read(["owner"]);
+      const trustee = read(["trustee"]);
+      const scottNotes = read(["scott notes"]);
+      const priority = read(["priority"]);
+      const beds = layout.match(/(\d+(?:\.\d+)?)\s*(?:bed|br)\b/i);
+      const baths = layout.match(/(\d+(?:\.\d+)?)\s*(?:bath|ba)\b/i);
+      const extras: ExtraFact[] = [];
+      if (channel) extras.push({ label: "Channel", value: channel });
+      for (const extra of EXTRA_COLUMNS) {
+        const value = read(extra.names);
+        if (meaningful(value)) extras.push({ label: extra.label, value });
+      }
+      const dnr = extras.find((fact) => fact.label === "DNR hot link" && /^https?:\/\//i.test(fact.value));
+      const record: AuctionRecord = {
+        id: "",
+        source,
+        sourceLabel: source === "strong" ? (dealType || SOURCE_LABEL.strong) : SOURCE_LABEL[source],
+        sheetTitle,
+        sheetGid,
+        sheetRow,
+        address,
+        addressKey: addressKey(address),
+        locationListing,
+        listingUrl: firstUrl([locationListing, listingLocation, dnr?.value ?? ""]),
+        priority,
+        priorityFlagged: Boolean(priority) && priority.toLowerCase() !== "priority",
+        nextAuctionDate: parseDate(nextAuctionRaw),
+        nextAuctionRaw,
+        saleTime: saleTime(quickNotes, fullNotice),
+        priceOwed: parseLooseNumber(priceOwedRaw),
+        priceOwedRaw,
+        estResale,
+        estResaleRaw,
+        layout,
+        beds: beds ? Number(beds[1]) : null,
+        baths: baths ? Number(baths[1]) : null,
+        sqft,
+        yearBuilt: year != null && year >= 1850 && year <= 2035 ? Math.round(year) : null,
+        listingLocation,
+        owner,
+        trustee,
+        trusteeKey: trustee.toLowerCase().replace(/\s+/g, " ").trim(),
+        lotBlockPlat: read(["lot block and plat"]),
+        fullNotice,
+        status,
+        statusKind: statusKind(status),
+        quickNotes,
+        stage,
+        auctionDatesSeen: read(["auction dates seen"]),
+        timesAppeared: read(["times appeared"]),
+        scottNotes,
+        fileNumbers: extractFileNumbers(address, listingLocation, fullNotice, quickNotes, scottNotes, status, stage, locationListing, ...extras.map((fact) => fact.value)),
+        city: cityFromAddress(address),
+        dealType,
+        extras,
+      };
+      const prefix = source === "strong" && /gamble/i.test(dealType) ? "b" : SOURCE_PREFIX[source];
+      grouped.set(prefix, [...(grouped.get(prefix) ?? []), record]);
+    }
+  });
+
+  return [...grouped.entries()].flatMap(([prefix, records]) => assignIds(records, prefix));
 }
 
 export type DeskLists = { library: AuctionRecord[]; upcoming: AuctionRecord[] };
@@ -450,14 +700,15 @@ export function recordMatchesQuery(record: AuctionRecord, query: string): boolea
   const haystack = [
     record.address, record.owner, record.trustee, record.fileNumbers.join(" "), record.quickNotes,
     record.scottNotes, record.status, record.stage, record.city, record.lotBlockPlat, record.listingLocation,
-    record.priority, record.locationListing,
+    record.priority, record.locationListing, record.dealType, record.sourceLabel,
+    record.extras.map((fact) => `${fact.label} ${fact.value}`).join("\n"),
   ].join("\n").toLowerCase();
   if (haystack.includes(needle)) return true;
   return needle.length >= 4 && record.fullNotice.toLowerCase().includes(needle);
 }
 
 export type PropertyQuery = {
-  view: AuctionSource;
+  view: PropertyView;
   q: string;
   status: string;
   priority: string;
@@ -471,8 +722,9 @@ export type PropertyQuery = {
 
 export function readPropertyQuery(params: Record<string, string | undefined>): PropertyQuery {
   const sort = params.sort === "price" || params.sort === "resale" ? params.sort : "date";
+  const view = PROPERTY_VIEWS.some((item) => item.id === params.view) ? params.view as PropertyView : "upcoming";
   return {
-    view: params.view === "library" ? "library" : "upcoming",
+    view,
     q: (params.q ?? "").trim(),
     status: params.status === "cancelled" ? "canceled" : (params.status ?? "all"),
     priority: params.priority ?? "all",
@@ -574,7 +826,13 @@ export function toPublicRecord(record: AuctionRecord, includeNotice = false) {
     timesAppeared: record.timesAppeared,
     scottNotes: record.scottNotes,
     fileNumbers: record.fileNumbers,
+    dealType: record.dealType,
+    extras: record.extras,
     hasNotice: Boolean(record.fullNotice),
     fullNotice: includeNotice ? record.fullNotice : undefined,
   };
+}
+
+export function propertiesHref(view: PropertyView): string {
+  return view === "upcoming" ? "/properties" : `/properties?view=${view}`;
 }

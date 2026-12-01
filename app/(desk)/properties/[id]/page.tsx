@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { propertiesHref, slimRecord } from "@/lib/auction-model";
 import { findRecord, getAuctionDesk } from "@/lib/auctions";
-import { slimRecord } from "@/lib/auction-model";
 import { DealCalculator } from "@/components/deal-calculator";
+import { EarthPanel } from "@/components/earth-panel";
 import { NoticePanel } from "@/components/notice-panel";
 import { OutcomeRecorder } from "@/components/outcome-recorder";
+import { PropertyPhoto } from "@/components/property-photo";
 import { PropertySchedule } from "@/components/property-schedule";
 import { Shell } from "@/components/shell";
 import { formatMoney, formatNumber, formatWeekdayDate, relativeDay, alaskaToday } from "@/lib/format";
@@ -19,7 +21,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 function Fact({ label, value }: { label: string; value: string }) {
-  return <div><dt>{label}</dt><dd>{value || "—"}</dd></div>;
+  const url = /^https?:\/\//i.test(value) ? value : "";
+  return <div><dt>{label}</dt><dd>{url ? <a href={url} target="_blank" rel="noreferrer">{url}</a> : (value || "—")}</dd></div>;
 }
 
 export default async function PropertyPage({ params }: { params: Promise<{ id: string }> }) {
@@ -34,7 +37,9 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
 
   return (
     <Shell active="properties" fetchedAt={snapshot.fetchedAt} warning={snapshot.warning}>
-      <p className="back-link"><Link href={record.source === "library" ? "/properties?view=library" : "/properties"}>Back to {record.sourceLabel.toLowerCase()}</Link></p>
+      <p className="back-link"><Link href={propertiesHref(record.source)}>Back to {record.sourceLabel.toLowerCase()}</Link></p>
+      <PropertyPhoto id={record.id} address={record.address} variant="detail" eager />
+      <EarthPanel address={record.address} />
       <header className="page-head property-head">
         <p className="kicker">{record.city} · {record.sourceLabel} · sheet row {record.sheetRow}</p>
         <h1>{record.address}</h1>
@@ -77,6 +82,7 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
           <Fact label="Scott notes" value={record.scottNotes} />
           <Fact label="Listing location" value={record.listingLocation} />
           <Fact label="Location listing" value={record.locationListing} />
+          {record.extras.map((fact) => <Fact key={fact.label} label={fact.label} value={fact.value} />)}
         </dl>
       </section>
       <NoticePanel text={record.fullNotice} />

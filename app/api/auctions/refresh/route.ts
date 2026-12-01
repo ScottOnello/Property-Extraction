@@ -15,5 +15,9 @@ export async function POST(request: Request) {
     fetchedAt: snapshot.fetchedAt,
     upcoming: snapshot.upcoming.length,
     library: snapshot.library.length,
+    past: snapshot.past.length,
+    sold: snapshot.sold.length,
+    strong: snapshot.strong.length,
+    holdings: snapshot.holdings.length,
   });
 }

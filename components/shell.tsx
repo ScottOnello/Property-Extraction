@@ -50,7 +50,7 @@ export function Shell({
         </PostponeProvider>
       </OutcomeProvider>
       <footer className="desk-foot">
-        <p>Live rows from the Property Library and Upcoming auctions tabs. Sheet figures are not appraisals.</p>
+        <p>Live rows from Upcoming, Library, Past/Watch, Sold, Strong deals, and Holdings. Sheet figures are not appraisals.</p>
         <form action="/api/logout" method="post"><button className="text-btn" type="submit">Sign out</button></form>
       </footer>
       <nav className="tabbar" aria-label="Sections">

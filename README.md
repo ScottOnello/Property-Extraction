@@ -1,8 +1,10 @@
 # Anchor Field Desk
 
-Mobile-first docket for Alaska foreclosure auctions. The Next.js app reads two public tabs from a Google Sheet, lists what is coming up at the courthouse, and lets Scott record the result on his phone.
+Mobile-first docket for Alaska foreclosure auctions. The Next.js app reads the property tabs from a Google Sheet, lists what is coming up at the courthouse, and lets Scott record the result on his phone.
 
-The default sheet is `1k4RcbIUuo82_XlMSwj76K_P2x4oJwmWOzxy0Q28P87s`. Override it with `GOOGLE_SHEET_ID`. Tab gids default to Property Library `1836581004` and Upcoming auctions `1580993628` (`GOOGLE_SHEET_LIBRARY_GID`, `GOOGLE_SHEET_UPCOMING_GID`). Each page loads the public CSV export with `cache: no-store`, so a production build does not freeze old rows. **Refresh / Sync** calls `POST /api/auctions/refresh`, which bypasses any cached export and shows the last synced time in Alaska time. If a tab fails, the other tab still renders and the page shows a warning.
+The default sheet is `1k4RcbIUuo82_XlMSwj76K_P2x4oJwmWOzxy0Q28P87s`. Override it with `GOOGLE_SHEET_ID`. The desk loads Upcoming auctions (`1580993628`), Property Library (`1836581004`), Past/Watch (`421793007`), Sold (`27250466`), Strong deals/gambles (`661612849`), and Holdings values (`684982580`). Override a gid with `GOOGLE_SHEET_UPCOMING_GID`, `GOOGLE_SHEET_LIBRARY_GID`, `GOOGLE_SHEET_PAST_GID`, `GOOGLE_SHEET_SOLD_GID`, `GOOGLE_SHEET_STRONG_GID`, or `GOOGLE_SHEET_HOLDINGS_GID`. Heat map, Temp, and empty grid tabs are skipped: Heat map is a town summary, and Temp is a working copy of the library. Each page loads the public CSV export with `cache: no-store`, so a production build does not freeze old rows. **Refresh / Sync** calls `POST /api/auctions/refresh`, which bypasses any cached export. If a tab fails, the other tabs still render and the page shows a warning.
+
+Past/Watch and Sold use two header rows (an assignee row, then the column names). Holdings uses two as well. Strong deals/gambles uses three, and the same row can hold a Strong Deal and a Gamble side by side. Column A on Property Library has no header; it is still the address. Blank cells, section banners such as "May NODs", and non-address notes such as "Buyer behavior" are not listed. The courthouse counts on the desk stay on Upcoming and Property Library, so a past sale does not change the 7-day total. `/properties` can filter by any of those tabs, or show all of them.
 
 Dates use `America/Anchorage`. Today is pinned at the top of the docket and the calendar agenda, upcoming dates follow soonest-first, and past, sold, and canceled rows sit in Past / archived. Statuses collapse to Scheduled, Postponed, Sold, Canceled, and Historical/Unverified. A short sheet status such as "Going to Auction" still shows as written.
 
@@ -16,8 +18,14 @@ Pages:
 
 - `/` field summary, 7-day and 30-day counts, priority flags, tracked addresses, and the next sales
 - `/calendar` month grid and a date-grouped agenda
-- `/properties` Upcoming auctions or the full Property Library, with search, status, priority, city, trustee, and date filters
-- `/properties/[id]` sheet facts, the source posting, the verbatim notice, a flip-vs-hold calculator, and the outcome recorder
+- `/properties` every property tab, with search, status, priority, city, trustee, and date filters
+- `/properties/[id]` the listing photo, Google Earth / Street View, sheet facts, the source posting, the verbatim notice, a flip-vs-hold calculator, and the outcome recorder
+
+## Photos and Google Earth
+
+Each property photo is resolved when the card scrolls into view, not while the page is loading. The order is strict: Spark API, then Zillow, then Google Earth. A badge names the source. Spark uses `SPARK_ACCESS_TOKEN` or `SPARK_API_TOKEN` against `https://replication.sparkapi.com`. `SPARK_API_FEED_ID` is the OAuth key that belongs with that token. Zillow has no API key here; the server tries a public address match and gives up if Zillow blocks the image. Google Earth uses `Google_Maps_API` (Vercel’s name) or `GOOGLE_MAPS_API_KEY`: Street View Static when a panorama exists, otherwise a satellite static map. The Maps key stays on the server for those images.
+
+Enable Maps Embed API as well. The property page embeds Street View and satellite, and every card has a link to Google Earth Web and to Google Maps Street View. Outcomes saved on Past/Watch, Sold, Strong deals, or Holdings are appended to the Field Outcomes log and do not rewrite those tabs, because their columns are not the Library layout.
 
 Search covers address, owner, trustee, file number, and notes. File numbers such as `AK21905` and `3PA-20-02293` are read from the notice and notes. The High priority count is the number of unique addresses with anything written in the Priority column. This sheet does not use High / Medium / Low labels.
 

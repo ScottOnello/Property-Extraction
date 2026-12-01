@@ -1,16 +1,34 @@
 import { cache } from "react";
 import {
+  HOLDINGS_GID,
+  HOLDINGS_TITLE,
   LIBRARY_GID,
   LIBRARY_TITLE,
+  PAST_GID,
+  PAST_TITLE,
+  SOLD_GID,
+  SOLD_TITLE,
+  STRONG_GID,
+  STRONG_TITLE,
   UPCOMING_GID,
   UPCOMING_TITLE,
   type AuctionRecord,
   type AuctionSource,
+  type PropertyView,
   parseAuctionSheet,
 } from "./auction-model";
 
 export const AUCTION_TAG = "auction-desk";
 export const DEFAULT_SHEET_ID = "1k4RcbIUuo82_XlMSwj76K_P2x4oJwmWOzxy0Q28P87s";
+
+const TABS: Array<{ source: AuctionSource; gid: string; title: string; env: string }> = [
+  { source: "upcoming", gid: UPCOMING_GID, title: UPCOMING_TITLE, env: "GOOGLE_SHEET_UPCOMING_GID" },
+  { source: "library", gid: LIBRARY_GID, title: LIBRARY_TITLE, env: "GOOGLE_SHEET_LIBRARY_GID" },
+  { source: "past", gid: PAST_GID, title: PAST_TITLE, env: "GOOGLE_SHEET_PAST_GID" },
+  { source: "sold", gid: SOLD_GID, title: SOLD_TITLE, env: "GOOGLE_SHEET_SOLD_GID" },
+  { source: "strong", gid: STRONG_GID, title: STRONG_TITLE, env: "GOOGLE_SHEET_STRONG_GID" },
+  { source: "holdings", gid: HOLDINGS_GID, title: HOLDINGS_TITLE, env: "GOOGLE_SHEET_HOLDINGS_GID" },
+];
 
 export type DeskSnapshot = {
   ok: boolean;
@@ -19,6 +37,10 @@ export type DeskSnapshot = {
   sheetId: string;
   library: AuctionRecord[];
   upcoming: AuctionRecord[];
+  past: AuctionRecord[];
+  sold: AuctionRecord[];
+  strong: AuctionRecord[];
+  holdings: AuctionRecord[];
 };
 
 export function sheetIdFromEnv(): string {
@@ -64,31 +86,44 @@ async function loadTab(sheetId: string, gid: string, title: string, source: Auct
 
 export async function loadAuctionDesk(fresh = false): Promise<DeskSnapshot> {
   const sheetId = sheetIdFromEnv();
-  const libraryGid = gidFromEnv("GOOGLE_SHEET_LIBRARY_GID", LIBRARY_GID);
-  const upcomingGid = gidFromEnv("GOOGLE_SHEET_UPCOMING_GID", UPCOMING_GID);
   const warnings: string[] = [];
-  const [libraryResult, upcomingResult] = await Promise.allSettled([
-    loadTab(sheetId, libraryGid, LIBRARY_TITLE, "library", fresh),
-    loadTab(sheetId, upcomingGid, UPCOMING_TITLE, "upcoming", fresh),
-  ]);
-  const library = libraryResult.status === "fulfilled" ? libraryResult.value : [];
-  const upcoming = upcomingResult.status === "fulfilled" ? upcomingResult.value : [];
-  if (libraryResult.status === "rejected") warnings.push(`Property Library did not load. ${errorMessage(libraryResult.reason)}`);
-  if (upcomingResult.status === "rejected") warnings.push(`Upcoming auctions did not load. ${errorMessage(upcomingResult.reason)}`);
+  const loaded = await Promise.all(TABS.map(async (tab) => {
+    try {
+      const records = await loadTab(sheetId, gidFromEnv(tab.env, tab.gid), tab.title, tab.source, fresh);
+      return { source: tab.source, records, warning: null as string | null };
+    } catch (error) {
+      return { source: tab.source, records: [] as AuctionRecord[], warning: `${tab.title} did not load. ${errorMessage(error)}` };
+    }
+  }));
+  const bySource = Object.fromEntries(loaded.map((item) => [item.source, item.records])) as Record<AuctionSource, AuctionRecord[]>;
+  for (const item of loaded) if (item.warning) warnings.push(item.warning);
   return {
     ok: warnings.length === 0,
     warning: warnings.length ? warnings.join(" ") : null,
     fetchedAt: new Date().toISOString(),
     sheetId,
-    library,
-    upcoming,
+    library: bySource.library,
+    upcoming: bySource.upcoming,
+    past: bySource.past,
+    sold: bySource.sold,
+    strong: bySource.strong,
+    holdings: bySource.holdings,
   };
 }
 
 export const getAuctionDesk = cache(() => loadAuctionDesk(false));
 
+export function allRecords(snapshot: DeskSnapshot): AuctionRecord[] {
+  return [...snapshot.upcoming, ...snapshot.library, ...snapshot.past, ...snapshot.sold, ...snapshot.strong, ...snapshot.holdings];
+}
+
+export function recordsFor(snapshot: DeskSnapshot, view: PropertyView): AuctionRecord[] {
+  if (view === "all") return allRecords(snapshot);
+  return snapshot[view];
+}
+
 export function findRecord(snapshot: DeskSnapshot, id: string): AuctionRecord | null {
-  return snapshot.upcoming.find((record) => record.id === id) ?? snapshot.library.find((record) => record.id === id) ?? null;
+  return allRecords(snapshot).find((record) => record.id === id) ?? null;
 }
 
 export function findRecordsByAddress(snapshot: DeskSnapshot, addressKey: string): AuctionRecord[] {

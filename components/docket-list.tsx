@@ -4,8 +4,10 @@ import Link from "next/link";
 import { deskStatus, partitionDocket, type AuctionRecord, type PropertyQuery } from "@/lib/auction-model";
 import { formatMoney, formatShortDate } from "@/lib/format";
 import { AuctionCard } from "./auction-card";
+import { EarthLinks } from "./earth-links";
 import { LocalBadge } from "./outcome-context";
 import { PostponeButton } from "./postpone-button";
+import { PropertyPhoto } from "./property-photo";
 import { usePostpone, mergeRecord } from "./postpone-context";
 import { StatusPill } from "./status-pill";
 
@@ -83,6 +85,7 @@ function RecordViews({ records, today, showSource, showTable }: { records: Aucti
           <table className="data-table">
             <thead>
               <tr>
+                <th>Photo</th>
                 <th>Property</th>
                 <th>Auction</th>
                 <th>Price / owed</th>
@@ -95,10 +98,12 @@ function RecordViews({ records, today, showSource, showTable }: { records: Aucti
             <tbody>
               {records.map((record) => (
                 <tr key={record.id} className={record.nextAuctionDate === today ? "is-today-row" : undefined}>
+                  <td className="photo-cell"><PropertyPhoto id={record.id} address={record.address} variant="row" /></td>
                   <td>
                     <Link className="property-link" href={`/properties/${record.id}`}>{record.address}</Link>
-                    <small>{record.city}{record.owner ? ` · ${record.owner}` : ""}</small>
+                    <small>{[record.city, showSource ? record.sourceLabel : "", record.owner].filter(Boolean).join(" · ")}</small>
                     <span className="table-flags"><LocalBadge id={record.id} />{record.priorityFlagged ? <em>{record.priority}</em> : null}</span>
+                    <EarthLinks address={record.address} compact />
                   </td>
                   <td>{record.nextAuctionDate ? formatShortDate(record.nextAuctionDate) : "—"}{record.saleTime ? <small>{record.saleTime}</small> : null}</td>
                   <td>{formatMoney(record.priceOwed)}</td>
