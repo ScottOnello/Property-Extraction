@@ -55,6 +55,12 @@ export function alaskaToday(now = new Date()): string {
   }).format(now);
 }
 
+export function formatSheetDate(iso: string): string {
+  const [year, month, day] = iso.split("-");
+  if (!year || !month || !day) return iso;
+  return `${Number(month)}/${Number(day)}/${year}`;
+}
+
 export function addDays(iso: string, days: number): string {
   const date = new Date(`${iso}T12:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);

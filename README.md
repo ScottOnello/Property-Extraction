@@ -2,7 +2,15 @@
 
 Mobile-first docket for Alaska foreclosure auctions. The Next.js app reads two public tabs from a Google Sheet, lists what is coming up at the courthouse, and lets Scott record the result on his phone.
 
-The default sheet is `1k4RcbIUuo82_XlMSwj76K_P2x4oJwmWOzxy0Q28P87s`. Override it with `GOOGLE_SHEET_ID`. Tab gids default to Property Library `1836581004` and Upcoming auctions `1580993628` (`GOOGLE_SHEET_LIBRARY_GID`, `GOOGLE_SHEET_UPCOMING_GID`). The server fetches Google's CSV export, parses quoted multiline notice text, and revalidates about every two minutes. The **Refresh** button calls `POST /api/auctions/refresh`. If a tab fails, the other tab still renders and the page shows a warning.
+The default sheet is `1k4RcbIUuo82_XlMSwj76K_P2x4oJwmWOzxy0Q28P87s`. Override it with `GOOGLE_SHEET_ID`. Tab gids default to Property Library `1836581004` and Upcoming auctions `1580993628` (`GOOGLE_SHEET_LIBRARY_GID`, `GOOGLE_SHEET_UPCOMING_GID`). Each page loads the public CSV export with `cache: no-store`, so a production build does not freeze old rows. **Refresh / Sync** calls `POST /api/auctions/refresh`, which bypasses any cached export and shows the last synced time in Alaska time. If a tab fails, the other tab still renders and the page shows a warning.
+
+Dates use `America/Anchorage`. Today is pinned at the top of the docket and the calendar agenda, upcoming dates follow soonest-first, and past, sold, and canceled rows sit in Past / archived. Statuses collapse to Scheduled, Postponed, Sold, Canceled, and Historical/Unverified. A short sheet status such as "Going to Auction" still shows as written.
+
+## Postpone
+
+Every listing card, the desktop table, and the property page have a **Postpone** button. It offers +30, +45, and +60 days from the current sale date (or from today if that date is already past) plus an exact date and an optional note. The list re-sorts immediately on this phone. The server then writes every matching row in both Property Library and Upcoming auctions: Next Auction Date, Status `Postponed`, Auction Dates Seen, and an appended Scott Note.
+
+Without `GOOGLE_SERVICE_ACCOUNT_EMAIL` and `GOOGLE_PRIVATE_KEY`, the postponement stays on the phone and the screen says the sheet was not changed. It does not fail silently. Share the spreadsheet with the service account as an Editor. Store the private key with escaped newlines (`\n`). Do not prefix either name with `NEXT_PUBLIC_`. `SITE_PASSWORD` and `AUTH_SECRET` are still required at runtime, not at build time. The live site `https://property-extraction-six.vercel.app` picks up a merge to `main` through the existing Vercel project; write-back starts working only after those two Google variables are set there.
 
 Pages:
 

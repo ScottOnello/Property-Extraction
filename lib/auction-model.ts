@@ -1,5 +1,5 @@
 import { parseCsv } from "./csv.ts";
-import { daysBetween } from "./format.ts";
+import { daysBetween, formatSheetDate } from "./format.ts";
 
 export type AuctionSource = "upcoming" | "library";
 
@@ -50,12 +50,30 @@ export type AuctionRecord = {
 export const STATUS_LABEL: Record<StatusKind, string> = {
   scheduled: "Scheduled",
   postponed: "Postponed",
-  cancelled: "Cancelled",
+  cancelled: "Canceled",
   sold: "Sold",
   btb: "Back to beneficiary",
-  other: "Other",
-  unspecified: "Unspecified",
+  other: "Historical/Unverified",
+  unspecified: "Historical/Unverified",
 };
+
+export const DESK_STATUS_LABEL = {
+  scheduled: "Scheduled",
+  postponed: "Postponed",
+  sold: "Sold",
+  canceled: "Canceled",
+  historical: "Historical/Unverified",
+} as const;
+
+export type DeskStatus = keyof typeof DESK_STATUS_LABEL;
+
+export function deskStatus(record: Pick<AuctionRecord, "statusKind">): DeskStatus {
+  if (record.statusKind === "scheduled") return "scheduled";
+  if (record.statusKind === "postponed") return "postponed";
+  if (record.statusKind === "sold") return "sold";
+  if (record.statusKind === "cancelled") return "canceled";
+  return "historical";
+}
 
 export const LIBRARY_GID = "1836581004";
 export const UPCOMING_GID = "1580993628";
@@ -98,8 +116,10 @@ export function statusKind(raw: string): StatusKind {
 }
 
 export function statusLabel(record: Pick<AuctionRecord, "status" | "statusKind">): string {
-  if (!record.status) return STATUS_LABEL.unspecified;
-  if (record.status.length > 32) return STATUS_LABEL[record.statusKind];
+  if (record.statusKind === "btb") return STATUS_LABEL.btb;
+  if (record.statusKind === "cancelled") return "Canceled";
+  if (!record.status || record.status.length > 32) return DESK_STATUS_LABEL[deskStatus(record)];
+  if (record.statusKind === "unspecified" || record.statusKind === "other") return record.statusKind === "unspecified" ? DESK_STATUS_LABEL.historical : record.status;
   return record.status;
 }
 
@@ -327,6 +347,72 @@ export function auctionOccurrences({ library, upcoming }: DeskLists): AuctionRec
   return [...occurrences.values()].sort(compareAuctionDate);
 }
 
+export type DocketSection = "today" | "upcoming" | "past";
+
+/** Sold and canceled leave the active docket even if the sheet date is still in the future. */
+export function docketSection(record: AuctionRecord, today: string): DocketSection {
+  const status = deskStatus(record);
+  if (status === "sold" || status === "canceled") return "past";
+  if (!record.nextAuctionDate || record.nextAuctionDate < today) return "past";
+  if (record.nextAuctionDate === today) return "today";
+  return "upcoming";
+}
+
+export function partitionDocket(records: AuctionRecord[], today: string, sort: "date" | "price" | "resale" = "date", dir: "asc" | "desc" = "asc") {
+  const todayRows: AuctionRecord[] = [];
+  const upcoming: AuctionRecord[] = [];
+  const past: AuctionRecord[] = [];
+  for (const record of records) {
+    const section = docketSection(record, today);
+    if (section === "today") todayRows.push(record);
+    else if (section === "upcoming") upcoming.push(record);
+    else past.push(record);
+  }
+  const byAddress = (a: AuctionRecord, b: AuctionRecord) => a.address.localeCompare(b.address);
+  todayRows.sort((a, b) => (a.saleTime ?? "").localeCompare(b.saleTime ?? "") || byAddress(a, b));
+  upcoming.sort((a, b) => (a.nextAuctionDate ?? "").localeCompare(b.nextAuctionDate ?? "") || byAddress(a, b));
+  if (sort === "date" && dir === "desc") upcoming.reverse();
+  past.sort((a, b) => {
+    if (a.nextAuctionDate && b.nextAuctionDate && a.nextAuctionDate !== b.nextAuctionDate) return b.nextAuctionDate.localeCompare(a.nextAuctionDate);
+    if (a.nextAuctionDate && !b.nextAuctionDate) return -1;
+    if (!a.nextAuctionDate && b.nextAuctionDate) return 1;
+    return byAddress(a, b);
+  });
+  if (sort === "date") return { today: todayRows, upcoming, past };
+  const factor = dir === "desc" ? -1 : 1;
+  const amount = (record: AuctionRecord) => sort === "price" ? record.priceOwed : record.estResale;
+  const byMoney = (rows: AuctionRecord[]) => [...rows].sort((a, b) => {
+    const left = amount(a);
+    const right = amount(b);
+    if (left == null && right == null) return byAddress(a, b);
+    if (left == null) return 1;
+    if (right == null) return -1;
+    return (left - right) * factor || byAddress(a, b);
+  });
+  return { today: byMoney(todayRows), upcoming: byMoney(upcoming), past: byMoney(past) };
+}
+
+export function postponeRecord(record: AuctionRecord, nextAuctionDate: string, note: string, stamp: string): AuctionRecord {
+  const previous = record.nextAuctionRaw || (record.nextAuctionDate ? formatSheetDate(record.nextAuctionDate) : "");
+  const seen = new Set(record.auctionDatesSeen.split(",").map((part) => part.trim()).filter(Boolean));
+  if (previous) seen.add(previous);
+  seen.add(formatSheetDate(nextAuctionDate));
+  const line = `[${stamp} AK] Postponed${previous ? ` from ${previous}` : ""} to ${formatSheetDate(nextAuctionDate)}.${note ? ` ${note}` : ""}`;
+  return {
+    ...record,
+    nextAuctionDate,
+    nextAuctionRaw: formatSheetDate(nextAuctionDate),
+    status: "Postponed",
+    statusKind: "postponed",
+    auctionDatesSeen: [...seen].join(", "),
+    scottNotes: record.scottNotes ? `${record.scottNotes}\n${line}` : line,
+  };
+}
+
+export function slimRecord(record: AuctionRecord): AuctionRecord {
+  return { ...record, fullNotice: "" };
+}
+
 export function compareAuctionDate(a: AuctionRecord, b: AuctionRecord): number {
   if (a.nextAuctionDate && b.nextAuctionDate && a.nextAuctionDate !== b.nextAuctionDate) return a.nextAuctionDate.localeCompare(b.nextAuctionDate);
   if (a.nextAuctionDate && !b.nextAuctionDate) return -1;
@@ -388,7 +474,7 @@ export function readPropertyQuery(params: Record<string, string | undefined>): P
   return {
     view: params.view === "library" ? "library" : "upcoming",
     q: (params.q ?? "").trim(),
-    status: params.status ?? "all",
+    status: params.status === "cancelled" ? "canceled" : (params.status ?? "all"),
     priority: params.priority ?? "all",
     city: params.city ?? "all",
     trustee: params.trustee ?? "all",
@@ -402,7 +488,7 @@ export function readPropertyQuery(params: Record<string, string | undefined>): P
 export function filterRecords(records: AuctionRecord[], query: PropertyQuery): AuctionRecord[] {
   const filtered = records.filter((record) => {
     if (!recordMatchesQuery(record, query.q)) return false;
-    if (query.status !== "all" && record.statusKind !== query.status) return false;
+    if (query.status !== "all" && deskStatus(record) !== query.status) return false;
     if (query.priority === "flagged" && !record.priorityFlagged) return false;
     if (query.priority === "unflagged" && record.priorityFlagged) return false;
     if (query.priority.startsWith("raw:") && record.priority !== query.priority.slice(4)) return false;

@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { findRecord, getAuctionDesk } from "@/lib/auctions";
+import { slimRecord } from "@/lib/auction-model";
 import { DealCalculator } from "@/components/deal-calculator";
-import { LocalBadge } from "@/components/outcome-context";
 import { NoticePanel } from "@/components/notice-panel";
 import { OutcomeRecorder } from "@/components/outcome-recorder";
+import { PropertySchedule } from "@/components/property-schedule";
 import { Shell } from "@/components/shell";
-import { StatusPill } from "@/components/status-pill";
 import { formatMoney, formatNumber, formatWeekdayDate, relativeDay, alaskaToday } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -38,13 +38,7 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
       <header className="page-head property-head">
         <p className="kicker">{record.city} · {record.sourceLabel} · sheet row {record.sheetRow}</p>
         <h1>{record.address}</h1>
-        <div className="title-pills">
-          <StatusPill record={record} />
-          <LocalBadge id={record.id} />
-          {record.priorityFlagged ? <span className="pill pill-priority">{record.priority}</span> : null}
-          {record.fileNumbers.map((fileNumber) => <span className="pill" key={fileNumber}>{fileNumber}</span>)}
-        </div>
-        <p className="sale-date">{when}</p>
+        <PropertySchedule record={slimRecord(record)} today={today} />
         {record.listingLocation && record.listingLocation.length <= 160 ? <p className="courthouse">{record.listingLocation}</p> : null}
       </header>
       <dl className="money-strip">

@@ -1,5 +1,5 @@
 import { revalidateTag } from "next/cache";
-import { AUCTION_TAG, getAuctionDesk } from "@/lib/auctions";
+import { AUCTION_TAG, loadAuctionDesk } from "@/lib/auctions";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +8,7 @@ export async function POST(request: Request) {
   const host = request.headers.get("host");
   if (!origin || !host || new URL(origin).host !== host) return Response.json({ ok: false, error: "Forbidden." }, { status: 403 });
   revalidateTag(AUCTION_TAG, { expire: 0 });
-  const snapshot = await getAuctionDesk();
+  const snapshot = await loadAuctionDesk(true);
   return Response.json({
     ok: snapshot.ok,
     warning: snapshot.warning,

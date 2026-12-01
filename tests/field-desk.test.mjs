@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseCsv } from "../lib/csv.ts";
 import { analyzeDeal } from "../lib/deal.ts";
-import { extractFileNumbers, parseAuctionSheet, statusKind, summarize } from "../lib/auction-model.ts";
+import { addDays, alaskaToday } from "../lib/format.ts";
+import { docketSection, extractFileNumbers, parseAuctionSheet, partitionDocket, postponeRecord, statusKind, summarize } from "../lib/auction-model.ts";
 
 test("parses quoted commas and multiline notice text", () => {
   const csv = [
@@ -59,6 +60,39 @@ test("flags a hold under $100,000 and a flip at the bar", () => {
   const unknown = analyzeDeal({ maxBid: 100000, rehab: 0, closingHolding: 0, arv: null, monthlyRent: null });
   assert.equal(unknown.flipProfit, null);
   assert.equal(unknown.considerHold, false);
+});
+
+test("alaska today follows America/Anchorage, not UTC", () => {
+  assert.equal(alaskaToday(new Date("2026-12-01T07:00:00Z")), "2026-11-30");
+  assert.equal(alaskaToday(new Date("2026-12-01T10:00:00Z")), "2026-12-01");
+});
+
+test("pins today, then future dates, and archives sold or canceled sales", () => {
+  const rows = parseAuctionSheet([
+    "Address,Next Auction Date,Status",
+    '"1 Today St, Anchorage, AK",12/1/2026,Scheduled',
+    '"2 Future St, Anchorage, AK",12/20/2026,Scheduled',
+    '"3 Sooner St, Anchorage, AK",12/5/2026,Scheduled',
+    '"4 Past St, Anchorage, AK",11/1/2026,Scheduled',
+    '"5 Sold St, Anchorage, AK",12/8/2026,Sold',
+    '"6 Canceled St, Anchorage, AK",12/9/2026,Canceled',
+  ].join("\n"), "upcoming");
+  const docket = partitionDocket(rows, "2026-12-01");
+  assert.deepEqual(docket.today.map((row) => row.address), ["1 Today St, Anchorage, AK"]);
+  assert.deepEqual(docket.upcoming.map((row) => row.address), ["3 Sooner St, Anchorage, AK", "2 Future St, Anchorage, AK"]);
+  assert.deepEqual(docket.past.map((row) => row.address), ["6 Canceled St, Anchorage, AK", "5 Sold St, Anchorage, AK", "4 Past St, Anchorage, AK"]);
+  assert.equal(docketSection(docket.past[0], "2026-12-01"), "past");
+});
+
+test("postpone moves the date, marks status, and keeps the old date in history", () => {
+  const [row] = parseAuctionSheet('"9 Main, Wasilla, AK",12/1/2026,Scheduled,Wasilla note\n'.replace(/^/, "Address,Next Auction Date,Status,Scott Notes\n"), "upcoming");
+  const next = postponeRecord(row, addDays("2026-12-01", 30), "Trustee confirmed", "Dec 1, 2026");
+  assert.equal(next.nextAuctionDate, "2026-12-31");
+  assert.equal(next.status, "Postponed");
+  assert.match(next.auctionDatesSeen, /12\/1\/2026/);
+  assert.match(next.auctionDatesSeen, /12\/31\/2026/);
+  assert.match(next.scottNotes, /Trustee confirmed/);
+  assert.match(next.scottNotes, /Wasilla note/);
 });
 
 test("summarizes the next window from deduped sale dates", () => {

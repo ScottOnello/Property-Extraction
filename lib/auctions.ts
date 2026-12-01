@@ -41,10 +41,11 @@ function errorMessage(error: unknown): string {
   return "Unexpected fetch error.";
 }
 
-async function fetchCsv(url: string): Promise<string> {
-  const response = await fetch(url, {
-    headers: { Accept: "text/csv,text/plain,*/*", "User-Agent": "AnchorFieldDesk/1.0" },
-    next: { revalidate: 120, tags: [AUCTION_TAG] },
+async function fetchCsv(url: string, fresh: boolean): Promise<string> {
+  const busted = fresh ? `${url}&cb=${Date.now()}` : url;
+  const response = await fetch(busted, {
+    headers: { Accept: "text/csv,text/plain,*/*", "User-Agent": "AnchorFieldDesk/1.0", "Cache-Control": "no-cache" },
+    cache: "no-store",
     signal: AbortSignal.timeout(25_000),
   });
   if (!response.ok) throw new Error(`Google Sheets returned HTTP ${response.status}.`);
@@ -56,19 +57,19 @@ async function fetchCsv(url: string): Promise<string> {
   return text;
 }
 
-async function loadTab(sheetId: string, gid: string, title: string, source: AuctionSource): Promise<AuctionRecord[]> {
-  const csv = await fetchCsv(csvUrl(sheetId, gid));
+async function loadTab(sheetId: string, gid: string, title: string, source: AuctionSource, fresh: boolean): Promise<AuctionRecord[]> {
+  const csv = await fetchCsv(csvUrl(sheetId, gid), fresh);
   return parseAuctionSheet(csv, source, { gid, title });
 }
 
-export async function loadAuctionDesk(): Promise<DeskSnapshot> {
+export async function loadAuctionDesk(fresh = false): Promise<DeskSnapshot> {
   const sheetId = sheetIdFromEnv();
   const libraryGid = gidFromEnv("GOOGLE_SHEET_LIBRARY_GID", LIBRARY_GID);
   const upcomingGid = gidFromEnv("GOOGLE_SHEET_UPCOMING_GID", UPCOMING_GID);
   const warnings: string[] = [];
   const [libraryResult, upcomingResult] = await Promise.allSettled([
-    loadTab(sheetId, libraryGid, LIBRARY_TITLE, "library"),
-    loadTab(sheetId, upcomingGid, UPCOMING_TITLE, "upcoming"),
+    loadTab(sheetId, libraryGid, LIBRARY_TITLE, "library", fresh),
+    loadTab(sheetId, upcomingGid, UPCOMING_TITLE, "upcoming", fresh),
   ]);
   const library = libraryResult.status === "fulfilled" ? libraryResult.value : [];
   const upcoming = upcomingResult.status === "fulfilled" ? upcomingResult.value : [];
@@ -84,8 +85,12 @@ export async function loadAuctionDesk(): Promise<DeskSnapshot> {
   };
 }
 
-export const getAuctionDesk = cache(loadAuctionDesk);
+export const getAuctionDesk = cache(() => loadAuctionDesk(false));
 
 export function findRecord(snapshot: DeskSnapshot, id: string): AuctionRecord | null {
   return snapshot.upcoming.find((record) => record.id === id) ?? snapshot.library.find((record) => record.id === id) ?? null;
+}
+
+export function findRecordsByAddress(snapshot: DeskSnapshot, addressKey: string): AuctionRecord[] {
+  return [...snapshot.library, ...snapshot.upcoming].filter((record) => record.addressKey === addressKey);
 }

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { OutcomeProvider } from "./outcome-context";
+import { PostponeProvider, PostponeToast } from "./postpone-context";
 import { RefreshButton } from "./refresh-button";
 
 const LINKS = [
@@ -43,7 +44,10 @@ export function Shell({
       </header>
       {warning ? <p className="warning-banner" role="status">{warning}</p> : null}
       <OutcomeProvider>
-        <main id="content" className="desk-main">{children}</main>
+        <PostponeProvider>
+          <PostponeToast />
+          <main id="content" className="desk-main">{children}</main>
+        </PostponeProvider>
       </OutcomeProvider>
       <footer className="desk-foot">
         <p>Live rows from the Property Library and Upcoming auctions tabs. Sheet figures are not appraisals.</p>

@@ -18,7 +18,7 @@ export function RefreshButton({ fetchedAt }: { fetchedAt: string | null }) {
       if (!response.ok) throw new Error(body.error || "Refresh failed.");
       router.refresh();
       setState(body.warning ? "error" : "done");
-      setNote(body.warning || "Sheet reloaded.");
+      setNote(body.warning || "Sheet synced.");
     } catch (error) {
       setState("error");
       setNote(error instanceof Error ? error.message : "Refresh failed.");
@@ -28,9 +28,9 @@ export function RefreshButton({ fetchedAt }: { fetchedAt: string | null }) {
   return (
     <div className="refresh">
       <button type="button" onClick={refresh} disabled={state === "loading"} aria-busy={state === "loading"}>
-        {state === "loading" ? "Refreshing…" : "Refresh"}
+        {state === "loading" ? "Syncing…" : "Refresh / Sync"}
       </button>
-      {fetchedAt ? <small>Updated {formatFetchedAt(fetchedAt)} AK</small> : <small>Sheet time unavailable</small>}
+      {fetchedAt ? <small>Last synced {formatFetchedAt(fetchedAt)} AK</small> : <small>Not synced yet</small>}
       {note ? <small className={state === "error" ? "is-warn" : "is-ok"}>{note}</small> : null}
     </div>
   );

@@ -180,6 +180,58 @@ export async function writeAuctionOutcome(record: AuctionRecord, input: OutcomeW
   }
 }
 
+export async function writePostponement(records: AuctionRecord[], nextAuctionDate: string, note: string, spreadsheetId: string): Promise<WriteResult> {
+  if (!sheetsWriteConfigured()) {
+    return {
+      configured: false,
+      written: false,
+      sourceUpdated: false,
+      message: "Saved on this phone. Google Sheets write-back is not configured, so the sheet was not changed. Set GOOGLE_SERVICE_ACCOUNT_EMAIL and GOOGLE_PRIVATE_KEY on Vercel and share the sheet with that account as Editor.",
+    };
+  }
+  if (!records.length) {
+    return { configured: true, written: false, sourceUpdated: false, message: "That address is not on the current sheet." };
+  }
+  const token = await accessToken();
+  const titles = await sheetTitles(token, spreadsheetId);
+  const stamp = alaskaStamp();
+  const sheetDateValue = sheetDate(nextAuctionDate);
+  const targets = records.map((record) => {
+    const title = titles.get(Number(record.sheetGid)) || record.sheetTitle;
+    return { record, title };
+  });
+  const ranges = targets.flatMap(({ record, title }) => [`${quoteTitle(title)}!R${record.sheetRow}`, `${quoteTitle(title)}!T${record.sheetRow}`]);
+  const current = await sheets(token, `${spreadsheetId}/values:batchGet?${ranges.map((range) => `ranges=${encodeURIComponent(range)}`).join("&")}`) as { valueRanges?: Array<{ values?: string[][] }> };
+  const data = targets.flatMap(({ record, title }, index) => {
+    const seenCell = current.valueRanges?.[index * 2]?.values?.[0]?.[0] ?? record.auctionDatesSeen;
+    const notesCell = current.valueRanges?.[index * 2 + 1]?.values?.[0]?.[0] ?? record.scottNotes;
+    const seen = new Set(seenCell.split(",").map((part) => part.trim()).filter(Boolean));
+    if (record.nextAuctionRaw) seen.add(record.nextAuctionRaw);
+    else if (record.nextAuctionDate) seen.add(sheetDate(record.nextAuctionDate));
+    seen.add(sheetDateValue);
+    const previous = record.nextAuctionRaw || (record.nextAuctionDate ? sheetDate(record.nextAuctionDate) : "");
+    const line = `[${stamp} AK] Postponed${previous ? ` from ${previous}` : ""} to ${sheetDateValue}.${note ? ` ${note}` : ""}`;
+    const quoted = quoteTitle(title);
+    return [
+      { range: `${quoted}!D${record.sheetRow}`, values: [[sheetDateValue]] },
+      { range: `${quoted}!O${record.sheetRow}`, values: [["Postponed"]] },
+      { range: `${quoted}!R${record.sheetRow}`, values: [[ [...seen].join(", ") ]] },
+      { range: `${quoted}!T${record.sheetRow}`, values: [[notesCell ? `${notesCell}\n${line}` : line]] },
+    ];
+  });
+  await sheets(token, `${spreadsheetId}/values:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({ valueInputOption: "USER_ENTERED", data }),
+  });
+  const tabs = [...new Set(targets.map((target) => target.title))].join(" and ");
+  return {
+    configured: true,
+    written: true,
+    sourceUpdated: true,
+    message: `Postponed to ${sheetDateValue} on ${tabs}. Status, next auction date, date history, and Scott Notes were updated.`,
+  };
+}
+
 export function normalizeOutcome(input: unknown): OutcomeWrite | null {
   if (!input || typeof input !== "object") return null;
   const body = input as Record<string, unknown>;

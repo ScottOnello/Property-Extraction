@@ -1,19 +1,18 @@
 import Link from "next/link";
 import {
+  DESK_STATUS_LABEL,
   filterRecords,
   readPropertyQuery,
+  slimRecord,
   uniqueCities,
   uniquePriorities,
   uniqueTrustees,
-  STATUS_LABEL,
   type PropertyQuery,
 } from "@/lib/auction-model";
 import { getAuctionDesk } from "@/lib/auctions";
-import { AuctionCard } from "@/components/auction-card";
-import { LocalBadge } from "@/components/outcome-context";
+import { DocketList } from "@/components/docket-list";
 import { Shell } from "@/components/shell";
-import { StatusPill } from "@/components/status-pill";
-import { alaskaToday, formatMoney, formatShortDate, queryHref } from "@/lib/format";
+import { alaskaToday, queryHref } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +47,7 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
       <header className="page-head">
         <p className="kicker">{query.view === "library" ? "Property Library" : "Upcoming auctions"}</p>
         <h1>Properties</h1>
-        <p className="lede">{records.length} of {source.length} rows. Search covers address, owner, trustee, file number, and notes.</p>
+        <p className="lede">{records.length} of {source.length} rows. Today stays at the top, then upcoming dates, then past, sold, and canceled.</p>
       </header>
       <form className="filters" action="/properties" method="get">
         <input type="hidden" name="view" value={query.view} />
@@ -62,7 +61,7 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
         <label>Status
           <select name="status" defaultValue={query.status}>
             <option value="all">All statuses</option>
-            {Object.entries(STATUS_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {Object.entries(DESK_STATUS_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         <label>Priority
@@ -109,40 +108,7 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
           <Link href={query.view === "library" ? "/properties?view=library" : "/properties"}>Clear</Link>
         </div>
       </form>
-      {records.length === 0 ? <p className="empty">No rows match these filters.</p> : null}
-      <div className="table-wrap">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Property</th>
-              <th>Auction</th>
-              <th>Price / owed</th>
-              <th>Est. resale</th>
-              <th>Status</th>
-              <th>Trustee</th>
-            </tr>
-          </thead>
-          <tbody>
-            {records.map((record) => (
-              <tr key={record.id}>
-                <td>
-                  <Link className="property-link" href={`/properties/${record.id}`}>{record.address}</Link>
-                  <small>{record.city}{record.owner ? ` · ${record.owner}` : ""}</small>
-                  <span className="table-flags"><LocalBadge id={record.id} />{record.priorityFlagged ? <em>{record.priority}</em> : null}</span>
-                </td>
-                <td>{record.nextAuctionDate ? formatShortDate(record.nextAuctionDate) : "—"}{record.saleTime ? <small>{record.saleTime}</small> : null}</td>
-                <td>{formatMoney(record.priceOwed)}</td>
-                <td>{formatMoney(record.estResale)}</td>
-                <td><StatusPill record={record} /></td>
-                <td>{record.trustee || "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="card-list mobile-results">
-        {records.map((record) => <AuctionCard key={record.id} record={record} today={today} />)}
-      </div>
+      <DocketList records={records.map(slimRecord)} today={today} query={query} showTable showEmptyToday={query.view === "upcoming" && query.status === "all" && !query.from && !query.to} />
     </Shell>
   );
 }
