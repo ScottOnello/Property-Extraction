@@ -26,6 +26,7 @@ export async function POST(request: Request) {
   if (!records.length) return Response.json({ ok: false, configured: true, written: false, sourceUpdated: false, message: "That address is not on the current sheet." }, { status: 404 });
   try {
     const result = await writePostponement(records, nextAuctionDate, note, snapshot.sheetId);
+    if (!result.sourceUpdated) return Response.json({ ok: false, ...result }, { status: result.configured ? 502 : 409 });
     return Response.json({ ok: true, ...result });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Google Sheets write failed.";

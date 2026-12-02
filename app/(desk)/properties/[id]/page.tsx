@@ -57,7 +57,7 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
         <p className="rule-note">No source URL in Location listing. {record.locationListing || "The listing cell is empty."}</p>
       )}
       <DealCalculator priceOwed={record.priceOwed} estResale={record.estResale} />
-      <OutcomeRecorder id={record.id} address={record.address} />
+      <OutcomeRecorder record={slimRecord(record)} />
       <section className="facts" aria-labelledby="facts-title">
         <h2 id="facts-title">Property facts</h2>
         <dl className="fact-grid">

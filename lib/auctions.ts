@@ -127,5 +127,5 @@ export function findRecord(snapshot: DeskSnapshot, id: string): AuctionRecord | 
 }
 
 export function findRecordsByAddress(snapshot: DeskSnapshot, addressKey: string): AuctionRecord[] {
-  return [...snapshot.library, ...snapshot.upcoming].filter((record) => record.addressKey === addressKey);
+  return allRecords(snapshot).filter((record) => record.addressKey === addressKey);
 }

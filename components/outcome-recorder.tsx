@@ -1,15 +1,19 @@
 "use client";
 
 import { useContext, useState, type FormEvent } from "react";
+import type { AuctionRecord } from "@/lib/auction-model";
 import { OUTCOMES, type OutcomeName } from "@/lib/google-sheets";
 import { OutcomesContext, readOutcomes, writeOutcomes, type StoredOutcome } from "./outcome-context";
+import { usePostpone } from "./postpone-context";
 
 function csvCell(value: string): string {
   if (/[",\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
   return value;
 }
 
-export function OutcomeRecorder({ id, address }: { id: string; address: string }) {
+export function OutcomeRecorder({ record }: { record: AuctionRecord }) {
+  const { id, address } = record;
+  const { postpone } = usePostpone();
   const stored = useContext(OutcomesContext)[id];
   const [draft, setDraft] = useState<Pick<StoredOutcome, "outcome" | "winningBid" | "postponedTo" | "notes"> | null>(null);
   const outcome = draft?.outcome ?? stored?.outcome ?? "Scheduled";
@@ -24,12 +28,19 @@ export function OutcomeRecorder({ id, address }: { id: string; address: string }
     setDraft({ outcome, winningBid, postponedTo, notes, ...next });
   }
 
-  function persist(): StoredOutcome | null {
+  function rememberLocally(next: StoredOutcome) {
+    writeOutcomes({ ...readOutcomes(), [id]: next });
+    setDraft(null);
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
     if (outcome === "Postponed" && !postponedTo) {
       setLocalNote("Add the new auction date before saving a postponement.");
-      return null;
+      setSheetNote("");
+      return;
     }
-    const stored: StoredOutcome = {
+    const next: StoredOutcome = {
       id,
       address,
       outcome,
@@ -38,28 +49,32 @@ export function OutcomeRecorder({ id, address }: { id: string; address: string }
       notes: notes.trim(),
       updatedAt: new Date().toISOString(),
     };
-    writeOutcomes({ ...readOutcomes(), [id]: stored });
-    setDraft(null);
-    setLocalNote("Saved on this phone.");
-    return stored;
-  }
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    const stored = persist();
-    if (!stored) return;
     setBusy(true);
-    setSheetNote("Checking Google Sheets…");
     try {
+      if (postponedTo) {
+        const result = await postpone(record, postponedTo, [next.notes, next.winningBid ? `Winning bid ${next.winningBid}` : ""].filter(Boolean).join(". "));
+        if (!result.ok) {
+          setLocalNote("Not saved. The Google Sheet still has the previous auction date.");
+          setSheetNote(result.message);
+          return;
+        }
+        rememberLocally({ ...next, outcome: "Postponed" });
+        setLocalNote("Auction date written to the Google Sheet.");
+        setSheetNote(result.message);
+        return;
+      }
+      setSheetNote("Checking Google Sheets…");
       const response = await fetch("/api/auctions/outcome", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(stored),
+        body: JSON.stringify(next),
       });
       const body = await response.json().catch(() => ({})) as { message?: string; error?: string };
-      setSheetNote(body.message || body.error || "The sheet did not confirm the write.");
+      rememberLocally(next);
+      setLocalNote("Saved on this phone.");
+      setSheetNote(body.message || body.error || "Field notes stay on this phone unless sheet write-back is configured.");
     } catch {
-      setSheetNote("Saved on this phone. The sheet write did not finish.");
+      setSheetNote("The sheet request did not finish.");
     } finally {
       setBusy(false);
     }

@@ -14,6 +14,7 @@ export function PostponeButton({ record, prominent = false }: { record: AuctionR
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const titleId = useId();
   const base = live.nextAuctionDate && live.nextAuctionDate > alaskaToday() ? live.nextAuctionDate : alaskaToday();
 
@@ -22,7 +23,7 @@ export function PostponeButton({ record, prominent = false }: { record: AuctionR
     setError("");
   }
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
     if (!date) {
       setError("Choose a new auction date.");
@@ -32,10 +33,16 @@ export function PostponeButton({ record, prominent = false }: { record: AuctionR
       setError("Pick a date after today in Alaska.");
       return;
     }
-    postpone(live, date, note.trim());
+    setSaving(true);
+    setError("");
+    const result = await postpone(live, date, note.trim());
+    setSaving(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
     setOpen(false);
     setNote("");
-    setError("");
   }
 
   return (
@@ -67,9 +74,9 @@ export function PostponeButton({ record, prominent = false }: { record: AuctionR
               <input value={note} maxLength={500} placeholder="Trustee confirmation or reason" onChange={(event) => setNote(event.target.value)} />
             </label>
             {error ? <p className="save-note">{error}</p> : null}
-            <p className="card-meta">The list moves immediately. Both sheet tabs update when Google write-back is configured.</p>
+            <p className="card-meta">This writes the new date to Property Library and Upcoming auctions. If the sheet write fails, the listing stays on its current date.</p>
             <div className="recorder-actions">
-              <button type="submit" className="primary">Save postponement</button>
+              <button type="submit" className="primary" disabled={saving}>{saving ? "Writing to the sheet…" : "Save postponement"}</button>
               <button type="button" onClick={() => setOpen(false)}>Cancel</button>
             </div>
           </form>

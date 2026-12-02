@@ -169,9 +169,6 @@ export async function writeAuctionOutcome(record: AuctionRecord, input: OutcomeW
       { range: `${quoteTitle(title)}!O${record.sheetRow}`, values: [[input.outcome]] },
       { range: notesRange, values: [[existing ? `${existing}\n${line}` : line]] },
     ];
-    if (input.outcome === "Postponed" && input.postponedTo) {
-      data.push({ range: `${quoteTitle(title)}!D${record.sheetRow}`, values: [[sheetDate(input.postponedTo)]] });
-    }
     await sheets(token, `${spreadsheetId}/values:batchUpdate`, {
       method: "POST",
       body: JSON.stringify({ valueInputOption: "USER_ENTERED", data }),
@@ -188,55 +185,138 @@ export async function writeAuctionOutcome(record: AuctionRecord, input: OutcomeW
   }
 }
 
+function columnLetter(index: number): string {
+  let value = index + 1;
+  let letters = "";
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    letters = String.fromCharCode(65 + remainder) + letters;
+    value = Math.floor((value - 1) / 26);
+  }
+  return letters;
+}
+
+function headerName(value: string): string {
+  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+async function sheetColumns(token: string, spreadsheetId: string, title: string): Promise<Map<string, number>> {
+  const range = `${quoteTitle(title)}!A1:AZ8`;
+  const body = await sheets(token, `${spreadsheetId}/values/${encodeURIComponent(range)}`) as { values?: string[][] };
+  const rows = body.values ?? [];
+  const header = rows.find((row) => row.some((cell) => headerName(cell) === "next auction date")) ?? rows.find((row) => row.some((cell) => headerName(cell) === "address")) ?? [];
+  const columns = new Map<string, number>();
+  header.forEach((cell, index) => {
+    const name = headerName(cell);
+    if (name && !columns.has(name)) columns.set(name, index);
+  });
+  return columns;
+}
+
+function columnIndex(columns: Map<string, number>, names: string[]): number {
+  for (const name of names) {
+    const index = columns.get(headerName(name));
+    if (index != null) return index;
+  }
+  return -1;
+}
+
 export async function writePostponement(records: AuctionRecord[], nextAuctionDate: string, note: string, spreadsheetId: string): Promise<WriteResult> {
   if (!sheetsWriteConfigured()) {
     return {
       configured: false,
       written: false,
       sourceUpdated: false,
-      message: "Saved on this phone. Google Sheets write-back is not configured, so the sheet was not changed. Set GOOGLE_SERVICE_ACCOUNT_EMAIL and GOOGLE_PRIVATE_KEY on Vercel and share the sheet with that account as Editor.",
+      message: "The auction date was not written to the Google Sheet. Set GOOGLE_SERVICE_ACCOUNT_EMAIL and GOOGLE_PRIVATE_KEY on Vercel, and share the sheet with that account as Editor.",
     };
   }
   if (!records.length) {
-    return { configured: true, written: false, sourceUpdated: false, message: "That address is not on the current sheet." };
+    return { configured: true, written: false, sourceUpdated: false, message: "That address is not on Property Library or Upcoming auctions, so the date was not written." };
   }
   const token = await accessToken();
   const titles = await sheetTitles(token, spreadsheetId);
   const stamp = alaskaStamp();
   const sheetDateValue = sheetDate(nextAuctionDate);
-  const targets = records.map((record) => {
+  const unique = new Map<string, { record: AuctionRecord; title: string }>();
+  for (const record of records) {
     const title = titles.get(Number(record.sheetGid)) || record.sheetTitle;
-    return { record, title };
-  });
-  const ranges = targets.flatMap(({ record, title }) => [`${quoteTitle(title)}!R${record.sheetRow}`, `${quoteTitle(title)}!T${record.sheetRow}`]);
-  const current = await sheets(token, `${spreadsheetId}/values:batchGet?${ranges.map((range) => `ranges=${encodeURIComponent(range)}`).join("&")}`) as { valueRanges?: Array<{ values?: string[][] }> };
-  const data = targets.flatMap(({ record, title }, index) => {
-    const seenCell = current.valueRanges?.[index * 2]?.values?.[0]?.[0] ?? record.auctionDatesSeen;
-    const notesCell = current.valueRanges?.[index * 2 + 1]?.values?.[0]?.[0] ?? record.scottNotes;
-    const seen = new Set(seenCell.split(",").map((part) => part.trim()).filter(Boolean));
-    if (record.nextAuctionRaw) seen.add(record.nextAuctionRaw);
-    else if (record.nextAuctionDate) seen.add(sheetDate(record.nextAuctionDate));
-    seen.add(sheetDateValue);
-    const previous = record.nextAuctionRaw || (record.nextAuctionDate ? sheetDate(record.nextAuctionDate) : "");
+    unique.set(`${title}:${record.sheetRow}`, { record, title });
+  }
+  const byTitle = new Map<string, Array<{ record: AuctionRecord; title: string }>>();
+  for (const target of unique.values()) byTitle.set(target.title, [...(byTitle.get(target.title) ?? []), target]);
+  const columnsByTitle = new Map<string, Map<string, number>>();
+  for (const title of byTitle.keys()) columnsByTitle.set(title, await sheetColumns(token, spreadsheetId, title));
+
+  const prepared: Array<{ title: string; record: AuctionRecord; date: number; status: number; seen: number; quick: number; scott: number }> = [];
+  const skipped: string[] = [];
+  for (const [title, targets] of byTitle) {
+    const columns = columnsByTitle.get(title) ?? new Map<string, number>();
+    const date = columnIndex(columns, ["next auction date"]);
+    if (date < 0) {
+      skipped.push(title);
+      continue;
+    }
+    for (const target of targets) {
+      prepared.push({
+        title,
+        record: target.record,
+        date,
+        status: columnIndex(columns, ["status"]),
+        seen: columnIndex(columns, ["auction dates seen"]),
+        quick: columnIndex(columns, ["quick notes"]),
+        scott: columnIndex(columns, ["scott notes"]),
+      });
+    }
+  }
+  if (!prepared.length) {
+    return { configured: true, written: false, sourceUpdated: false, message: `The auction date was not written. No matching tab has a Next Auction Date column${skipped.length ? ` (${skipped.join(", ")})` : ""}.` };
+  }
+
+  const reads = prepared.flatMap((item) => [item.seen, item.quick, item.scott].filter((index) => index >= 0).map((index) => `${quoteTitle(item.title)}!${columnLetter(index)}${item.record.sheetRow}`));
+  const current = reads.length
+    ? await sheets(token, `${spreadsheetId}/values:batchGet?${reads.map((range) => `ranges=${encodeURIComponent(range)}`).join("&")}`) as { valueRanges?: Array<{ range?: string; values?: string[][] }> }
+    : { valueRanges: [] };
+  const existing = new Map<string, string>();
+  for (const range of current.valueRanges ?? []) {
+    if (range.range) existing.set(range.range.replace(/'/g, ""), range.values?.[0]?.[0] ?? "");
+  }
+  const cellValue = (title: string, index: number, row: number, fallback: string) => {
+    if (index < 0) return fallback;
+    const key = `${title}!${columnLetter(index)}${row}`;
+    for (const [range, value] of existing) if (range.endsWith(key) || range.includes(`!${columnLetter(index)}${row}`)) return value;
+    return fallback;
+  };
+
+  const data = prepared.flatMap((item) => {
+    const previous = item.record.nextAuctionRaw || (item.record.nextAuctionDate ? sheetDate(item.record.nextAuctionDate) : "");
     const line = `[${stamp} AK] Postponed${previous ? ` from ${previous}` : ""} to ${sheetDateValue}.${note ? ` ${note}` : ""}`;
-    const quoted = quoteTitle(title);
-    return [
-      { range: `${quoted}!D${record.sheetRow}`, values: [[sheetDateValue]] },
-      { range: `${quoted}!O${record.sheetRow}`, values: [["Postponed"]] },
-      { range: `${quoted}!R${record.sheetRow}`, values: [[ [...seen].join(", ") ]] },
-      { range: `${quoted}!T${record.sheetRow}`, values: [[notesCell ? `${notesCell}\n${line}` : line]] },
-    ];
+    const quoted = quoteTitle(item.title);
+    const updates = [{ range: `${quoted}!${columnLetter(item.date)}${item.record.sheetRow}`, values: [[sheetDateValue]] }];
+    if (item.status >= 0) updates.push({ range: `${quoted}!${columnLetter(item.status)}${item.record.sheetRow}`, values: [["Postponed"]] });
+    if (item.seen >= 0) {
+      const seen = new Set(cellValue(item.title, item.seen, item.record.sheetRow, item.record.auctionDatesSeen).split(",").map((part) => part.trim()).filter(Boolean));
+      if (previous) seen.add(previous);
+      seen.add(sheetDateValue);
+      updates.push({ range: `${quoted}!${columnLetter(item.seen)}${item.record.sheetRow}`, values: [[ [...seen].join(", ") ]] });
+    }
+    for (const [index, fallback] of [[item.quick, item.record.quickNotes], [item.scott, item.record.scottNotes]] as Array<[number, string]>) {
+      if (index < 0) continue;
+      const currentNotes = cellValue(item.title, index, item.record.sheetRow, fallback);
+      updates.push({ range: `${quoted}!${columnLetter(index)}${item.record.sheetRow}`, values: [[currentNotes && !currentNotes.includes(line) ? `${currentNotes}\n${line}` : currentNotes || line]] });
+    }
+    return updates;
   });
   await sheets(token, `${spreadsheetId}/values:batchUpdate`, {
     method: "POST",
     body: JSON.stringify({ valueInputOption: "USER_ENTERED", data }),
   });
-  const tabs = [...new Set(targets.map((target) => target.title))].join(" and ");
+  const tabs = [...new Set(prepared.map((item) => item.title))].join(" and ");
+  const missed = skipped.length ? ` Skipped ${skipped.join(", ")} because it has no Next Auction Date column.` : "";
   return {
     configured: true,
     written: true,
     sourceUpdated: true,
-    message: `Postponed to ${sheetDateValue} on ${tabs}. Status, next auction date, date history, and Scott Notes were updated.`,
+    message: `Postponed to ${sheetDateValue} on ${tabs}. Next Auction Date, Status, Auction Dates Seen, Quick Notes, and Scott Notes were updated.${missed}`,
   };
 }
 
